@@ -23,6 +23,8 @@ void fan(int dutyCycle) {
     } 
     else {
         fanTimer.pause();
+        pinMode(PC5, OUTPUT); 
+        digitalWrite(PC5, LOW);
     }
 }
 

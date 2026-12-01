@@ -25,7 +25,6 @@ void setup() {
     pinMode(PA1, INPUT_ANALOG); // Set PA1 as analog input for the microphone
     int dB_Raw = 0;
 
-
     fan(0);   //duty cycle
 }
 
@@ -35,15 +34,15 @@ void loop() {
     //readMic();
 
     //Independent I2S mic
-    if (readI2SMic(micThresholdDB) == 1) {
-        digitalWrite(PC7, HIGH);
-        delay(100);
-        digitalWrite(PC7, LOW);
-        delay(100);
-    }
+    // if (readI2SMic(micThresholdDB) == 1) {
+    //     digitalWrite(PC7, HIGH);
+    //     delay(100);
+    //     digitalWrite(PC7, LOW);
+    //     delay(100);
+    // }
 
     //Internal temp ctrl
-    //tempInternalCtrlLoop();
+    tempInternalCtrlLoop();
 
    // tempExternal();
    // Serial.println();
