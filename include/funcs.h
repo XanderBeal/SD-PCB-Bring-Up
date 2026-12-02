@@ -1,6 +1,9 @@
 #pragma once
 #include <stdint.h>
 
+void initDisplay();
+void refreshDisplay();
+
 void fan(int dutyCycle);
 void LED(int dutyCycle, int frequency);
 

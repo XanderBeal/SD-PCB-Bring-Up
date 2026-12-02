@@ -4,6 +4,104 @@
 #include <Wire.h>
 #include <math.h>
 
+namespace {
+// HUB75 wiring from the STM32G474 schematic. Adafruit panel 5036 swaps
+// green and blue relative to the standard HUB75 connector labels.
+constexpr uint32_t kR1 = PC14;
+constexpr uint32_t kG1 = PB3;  // PCB net MATRIX_B1
+constexpr uint32_t kB1 = PB7;  // PCB net MATRIX_G1
+constexpr uint32_t kR2 = PB5;
+constexpr uint32_t kG2 = PA10; // PCB net MATRIX_B2
+constexpr uint32_t kB2 = PC15; // PCB net MATRIX_G2D
+constexpr uint32_t kA = PA2;
+constexpr uint32_t kB = PB14;
+constexpr uint32_t kC = PB2;
+constexpr uint32_t kD = PB10;
+constexpr uint32_t kClk = PB0;
+constexpr uint32_t kLat = PB1;
+constexpr uint32_t kOe = PB9;
+constexpr uint32_t kMatrixPwrEn = PC9;
+
+// Logical image, top to bottom: third panel, rotated second panel, MCU-side first panel.
+uint8_t image[96][64];
+
+void setAddress(uint8_t row) {
+    digitalWrite(kA, row & 0x01);
+    digitalWrite(kB, row & 0x02);
+    digitalWrite(kC, row & 0x04);
+    digitalWrite(kD, row & 0x08);
+}
+
+// Larger red face with 4x4 eyes and a four-pixel-thick smile.
+// Keep its center at (32, 15) before rotating it across each panel seam.
+bool facePixel(int x, int y) {
+    const int dx = x - 32;
+    if (y >= 4 && y <= 7 &&
+        ((dx >= -9 && dx <= -6) || (dx >= 6 && dx <= 9))) return true;
+    if (dx < -12 || dx > 12) return false;
+    const int smileY = 23 - (dx * dx) / 18;
+    return y >= smileY && y <= smileY + 3;
+}
+
+void buildImage() {
+    for (uint8_t y = 0; y < 96; ++y) {
+        for (uint8_t x = 0; x < 64; ++x) {
+            // Keep both faces the same size and orientation, one across each seam.
+            const int faceY = 15 + int(x) - 32;
+            image[y][x] = facePixel(32 - (int(y) - 31), faceY) ||
+                          facePixel(32 - (int(y) - 63), faceY);
+        }
+    }
+}
+
+void shiftRedPair(bool upper, bool lower) {
+    digitalWrite(kR1, upper);
+    digitalWrite(kG1, LOW); digitalWrite(kB1, LOW);
+    digitalWrite(kR2, lower);
+    digitalWrite(kG2, LOW); digitalWrite(kB2, LOW);
+    digitalWrite(kClk, HIGH);
+    digitalWrite(kClk, LOW);
+}
+} // namespace
+
+void initDisplay() {
+    // Initialize HUB75 outputs; OE is active low.
+    const uint32_t displayPins[] = {kR1, kG1, kB1, kR2, kG2, kB2,
+                                    kA, kB, kC, kD, kClk, kLat, kOe};
+    for (uint32_t pin : displayPins) {
+        pinMode(pin, OUTPUT);
+        digitalWrite(pin, pin == kOe ? HIGH : LOW);
+    }
+    buildImage();
+    pinMode(kMatrixPwrEn, OUTPUT);
+    digitalWrite(kMatrixPwrEn, HIGH);
+}
+
+void refreshDisplay() {
+    // 1/16 scan. Shift from the furthest downstream panel toward the MCU.
+    for (uint8_t row = 0; row < 16; ++row) {
+        digitalWrite(kOe, HIGH); // blank while changing data/address
+        setAddress(row);
+        // Third panel: physically above the second, with the first panel's orientation.
+        for (uint8_t x = 0; x < 64; ++x) {
+            shiftRedPair(image[row][x], image[row + 16][x]);
+        }
+        // Second panel: rotated 180 degrees relative to both neighbors.
+        for (uint8_t x = 0; x < 64; ++x) {
+            shiftRedPair(image[63 - row][63 - x], image[47 - row][63 - x]);
+        }
+        // First panel: connected directly to the MCU.
+        for (uint8_t x = 0; x < 64; ++x) {
+            shiftRedPair(image[64 + row][x], image[80 + row][x]);
+        }
+        digitalWrite(kLat, HIGH);
+        digitalWrite(kLat, LOW);
+        digitalWrite(kOe, LOW);
+        delayMicroseconds(300);
+    }
+    digitalWrite(kOe, HIGH);
+}
+
 void fan(int dutyCycle) {
     int frequency = 2000;
     if (dutyCycle > 100 || dutyCycle < 0) {
@@ -20,11 +118,13 @@ void fan(int dutyCycle) {
         fanTimer.setOverflow(frequency, HERTZ_FORMAT);
         fanTimer.setCaptureCompare(4, dutyCycle, PERCENT_COMPARE_FORMAT);
         fanTimer.resume();
+        Serial.println("Fan turned on");
     } 
     else {
         fanTimer.pause();
         pinMode(PC5, OUTPUT); 
         digitalWrite(PC5, LOW);
+        Serial.println("Fan turned off");
     }
 }
 
@@ -309,7 +409,7 @@ int readPIR(void) {
 
 void tempInternalCtrlLoop() {
     float tempF = tempInternal();
-    if (tempF > 77.0f || tempF == 0.0f) { //if temp is greateror TMP117 not responding
+    if (tempF > 80.0f || tempF == 0.0f) { //if temp is greateror TMP117 not responding
         fan(100);
     } else {
         fan(0);
